@@ -736,10 +736,21 @@ export function LoadingOverlay({
 
     setSubmitting(true);
     try {
-      const session =
-        authTab === 'register'
-          ? await registerAccount(nickInput, passInput)
-          : await loginAccount(nickInput, passInput);
+      const cleanNick = nickInput.trim().replace(/\s+/g, ' ');
+      const isStatic = typeof window !== 'undefined' && window.location.origin.includes('github.io');
+      let session;
+      if (isStatic) {
+        const uid = `u_${cleanNick.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Math.abs(cleanNick.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0))}`;
+        session = {
+          token: `static_jwt_${uid}_${Date.now()}`,
+          user: { id: uid, nick: cleanNick },
+        };
+      } else {
+        session =
+          authTab === 'register'
+            ? await registerAccount(nickInput, passInput)
+            : await loginAccount(nickInput, passInput);
+      }
       setPassInput('');
       setConfirmPassInput('');
       onAuthSuccess(session);

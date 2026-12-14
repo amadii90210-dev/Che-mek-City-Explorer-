@@ -22,7 +22,6 @@ interface CachedGlbEntry {
 
 const _footPosL = new THREE.Vector3();
 const _footPosR = new THREE.Vector3();
-const _liftTint = new THREE.Color('#e6e2da');
 
 // Shared in-memory GLB cache so scenes instantiate synchronously once preloaded
 const glbCache = new Map<string, CachedGlbEntry>();
@@ -270,59 +269,184 @@ export function createGlbCharacterRig(
       mesh.receiveShadow = !isSw;
       mesh.frustumCulled = false;
 
+      const applyTexQuality = (mat: THREE.MeshStandardMaterial) => {
+        if (mat.map) {
+          mat.map.colorSpace = THREE.SRGBColorSpace;
+          mat.map.anisotropy = 4;
+        }
+        if (mat.emissiveMap) {
+          mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+          mat.emissiveMap.anisotropy = 4;
+        }
+        for (const dataTex of [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap]) {
+          if (dataTex) {
+            dataTex.colorSpace = THREE.NoColorSpace;
+            dataTex.anisotropy = 4;
+          }
+        }
+      };
+
+      const toUnifiedPhysical = (src: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial => {
+        const phys = new THREE.MeshPhysicalMaterial({
+          name: src.name,
+          color: src.color.clone(),
+          map: src.map ?? null,
+          normalMap: src.normalMap ?? null,
+          normalScale: src.normalScale ? src.normalScale.clone() : new THREE.Vector2(1, 1),
+          roughnessMap: src.roughnessMap ?? null,
+          roughness: src.roughness,
+          metalnessMap: src.metalnessMap ?? null,
+          metalness: src.metalness,
+          aoMap: src.aoMap ?? null,
+          aoMapIntensity: src.aoMapIntensity,
+          alphaMap: src.alphaMap ?? null,
+          alphaTest: src.alphaTest,
+          transparent: src.transparent,
+          opacity: src.opacity,
+          depthWrite: src.depthWrite,
+          side: src.side,
+          vertexColors: src.vertexColors,
+        });
+        src.dispose();
+        return phys;
+      };
+
       const cloneMat = (m: THREE.Material): THREE.Material => {
-        const c = m.clone();
-        if (c instanceof THREE.MeshStandardMaterial) {
-          const matName = (c.name || '').toLowerCase();
+        const clonedMat = m.clone();
+        if (clonedMat instanceof THREE.MeshStandardMaterial) {
+          const phys = toUnifiedPhysical(clonedMat);
+          const matName = (phys.name || '').toLowerCase();
 
           if (charId === 'wonderwoman') {
-            c.envMapIntensity = Math.max(c.envMapIntensity ?? 1.0, 1.25);
-            c.metalness = Math.max(c.metalness, 0.36);
-            c.roughness = Math.min(c.roughness, 0.48);
+            const hasPbrMaps = Boolean(phys.roughnessMap || phys.metalnessMap);
+            if (hasPbrMaps) {
+              // Preserve per-pixel metallicRoughnessTexture contrast (matte skin vs gold/steel)
+              phys.metalness = 1.0;
+              phys.roughness = 0.96;
+              phys.normalScale.set(1.15, 1.15);
+              phys.color.set('#cfc3b6');
+              phys.envMapIntensity = 1.08;
+              phys.sheen = 0.08;
+              phys.sheenRoughness = 0.78;
+              phys.sheenColor.set('#d9a98e');
+              phys.clearcoat = 0.05;
+              phys.clearcoatRoughness = 0.42;
+            } else {
+              // WonderWoman_V2_Shield_Mat: painted bronze/enamel shield
+              phys.color.set('#d9d1c7');
+              phys.metalness = 0.58;
+              phys.roughness = 0.28;
+              phys.clearcoat = 0.45;
+              phys.clearcoatRoughness = 0.16;
+              phys.envMapIntensity = 1.15;
+            }
+            phys.emissive.set('#000000');
+            phys.emissiveMap = null;
+            phys.emissiveIntensity = 0;
           } else if (charId === 'neo') {
-            const isGlasses = matName.includes('glasses') || matName.includes('eye');
-            const isCoatOrCloth =
+            const isGlasses = matName.includes('glasses');
+            const isEyes = matName.includes('eyes');
+            const isTeeth = matName.includes('teeth');
+            const isShoes = matName.includes('shoes');
+            const isSkin =
+              matName.includes('face') ||
+              matName.includes('neck') ||
+              matName.includes('hands');
+            const isHair =
+              matName.includes('hair') ||
+              matName.includes('head');
+            const isCoat =
               matName.includes('skirt') ||
               matName.includes('top') ||
-              matName.includes('arms') ||
-              matName.includes('pants');
-            if (isCoatOrCloth) {
-              c.side = THREE.DoubleSide;
-              c.envMapIntensity = 0.65;
-              c.metalness = 0.06;
-              c.roughness = 0.62;
+              matName.includes('arms');
+            const isPants = matName.includes('pants');
+
+            phys.emissive.set('#000000');
+            phys.emissiveMap = null;
+            phys.emissiveIntensity = 0;
+
+            if (isCoat) {
+              phys.side = THREE.DoubleSide;
+              phys.color.set('#565b63');
+              phys.metalness = 0.04;
+              phys.roughness = 0.64;
+              phys.sheen = 0.22;
+              phys.sheenRoughness = 0.68;
+              phys.sheenColor.set('#3f4c5c');
+              phys.clearcoat = 0.03;
+              phys.clearcoatRoughness = 0.52;
+              phys.envMapIntensity = 0.58;
+            } else if (isPants) {
+              phys.side = THREE.DoubleSide;
+              phys.color.set('#5c616a');
+              phys.metalness = 0.03;
+              phys.roughness = 0.72;
+              phys.sheen = 0.12;
+              phys.sheenRoughness = 0.75;
+              phys.sheenColor.set('#384352');
+              phys.envMapIntensity = 0.52;
+            } else if (isShoes) {
+              phys.color.set('#b8bec7');
+              phys.metalness = 0.22;
+              phys.roughness = 0.26;
+              phys.clearcoat = 0.55;
+              phys.clearcoatRoughness = 0.20;
+              phys.envMapIntensity = 1.12;
             } else if (isGlasses) {
-              c.side = THREE.DoubleSide;
-              c.envMapIntensity = 1.45;
-              c.metalness = 0.78;
-              c.roughness = 0.12;
+              phys.side = THREE.DoubleSide;
+              phys.color.set('#c4d0dc');
+              phys.metalness = 0.85;
+              phys.roughness = 0.08;
+              phys.clearcoat = 1.0;
+              phys.clearcoatRoughness = 0.04;
+              phys.envMapIntensity = 1.25;
+            } else if (isEyes) {
+              phys.metalness = 0.02;
+              phys.roughness = 0.14;
+              phys.clearcoat = 0.85;
+              phys.clearcoatRoughness = 0.08;
+              phys.envMapIntensity = 1.05;
+            } else if (isTeeth) {
+              phys.color.set('#e2dbd2');
+              phys.metalness = 0.02;
+              phys.roughness = 0.28;
+              phys.envMapIntensity = 0.85;
+            } else if (isSkin) {
+              phys.color.set('#ded0c4');
+              phys.metalness = 0.02;
+              phys.roughness = 0.54;
+              phys.sheen = 0.10;
+              phys.sheenRoughness = 0.76;
+              phys.sheenColor.set('#d9a98e');
+              phys.envMapIntensity = 0.72;
+            } else if (isHair) {
+              phys.color.set('#8d939c');
+              phys.metalness = 0.04;
+              phys.roughness = 0.64;
+              phys.sheen = 0.12;
+              phys.sheenRoughness = 0.72;
+              phys.sheenColor.set('#4b5563');
+              phys.envMapIntensity = 0.60;
+              if (phys.transparent || phys.alphaTest > 0) {
+                phys.alphaTest = Math.max(phys.alphaTest, 0.45);
+              }
             } else {
-              c.envMapIntensity = 0.85;
-              c.metalness = Math.min(c.metalness, 0.14);
-              c.roughness = Math.max(0.4, Math.min(c.roughness, 0.72));
+              phys.envMapIntensity = 0.85;
+              phys.metalness = Math.min(phys.metalness, 0.12);
+              phys.roughness = Math.max(0.45, Math.min(phys.roughness, 0.70));
             }
           }
 
-          if (c.emissive.getHex() === 0 || c.emissiveIntensity <= 0.02) {
-            if (c.map) {
-              // Modulate subtle shadow-lift by the diffuse texture so black cloth stays rich black
-              c.emissiveMap = c.map;
-              c.emissive.set('#ffffff');
-              c.emissiveIntensity = charId === 'neo' ? 0.05 : 0.07;
-            } else {
-              c.emissive.copy(c.color).lerp(_liftTint, 0.12);
-              c.emissiveIntensity = c.metalness > 0.5 ? 0.06 : 0.09;
-            }
-          }
-
-          ownedMaterials.push(c);
+          applyTexQuality(phys);
+          ownedMaterials.push(phys);
           baseEmissives.push({
-            mat: c,
-            color: c.emissive.clone(),
-            intensity: c.emissiveIntensity,
+            mat: phys,
+            color: phys.emissive.clone(),
+            intensity: phys.emissiveIntensity,
           });
+          return phys;
         }
-        return c;
+        return clonedMat;
       };
 
       if (Array.isArray(mesh.material)) {

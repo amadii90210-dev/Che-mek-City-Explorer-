@@ -109,7 +109,7 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
     renderer.setPixelRatio(isSw ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.14;
+    renderer.toneMappingExposure = 1.03;
     renderer.shadowMap.enabled = !isSw;
     if (!isSw) {
       renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -138,16 +138,16 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
 
     // Scene & neo-noir studio atmosphere
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b0d10');
-    scene.fog = new THREE.FogExp2('#0b0d10', 0.042);
+    scene.background = new THREE.Color('#0a0c10');
+    scene.fog = new THREE.FogExp2('#0a0c10', 0.068);
 
-    // RoomEnvironment PMREM for crisp PBR metallic/leather/cornea reflections
+    // RoomEnvironment PMREM softened slightly for cohesive satin-metallic reflections across all heroes
     try {
       pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
-      envRT = pmrem.fromScene(roomEnv, 0.04);
+      envRT = pmrem.fromScene(roomEnv, 0.055);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 1.42;
+      scene.environmentIntensity = 0.96;
       roomEnv.dispose();
     } catch {
       // Continue with direct 3-point rig lighting if PMREM fails
@@ -156,12 +156,12 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
     const camera = new THREE.PerspectiveCamera(36, initW / initH, 0.1, 55);
     camera.position.set(0, 1.35, 3.2);
 
-    // 3-point neo-noir lighting rig tuned for brushed titanium & gold canopy glint
-    const hemi = new THREE.HemisphereLight('#b4cae0', '#13171d', 0.82);
+    // Unified 3-point neo-noir studio lighting rig balanced for skin, fabric, and painted armor
+    const hemi = new THREE.HemisphereLight('#adc3db', '#11161e', 0.58);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#f8ecd8', 2.8);
-    keyLight.position.set(3.4, 5.2, 4.1);
+    const keyLight = new THREE.DirectionalLight('#fff1da', 2.08);
+    keyLight.position.set(3.4, 5.2, 4.0);
     if (!isSw) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
@@ -172,29 +172,47 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
       keyLight.shadow.camera.top = 3.8;
       keyLight.shadow.camera.bottom = -3.8;
       keyLight.shadow.bias = -0.0005;
-      keyLight.shadow.normalBias = 0.015;
+      keyLight.shadow.normalBias = 0.02;
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#8ec0e6', 2.45);
-    rimLight.position.set(-3.8, 3.6, -3.4);
+    const rimLight = new THREE.DirectionalLight('#84c0ed', 2.28);
+    rimLight.position.set(-3.8, 3.6, -3.2);
     scene.add(rimLight);
 
-    const frontFill = new THREE.DirectionalLight('#dce6f0', 0.82);
-    frontFill.position.set(-1.1, 2.7, 3.6);
+    const frontFill = new THREE.DirectionalLight('#cbd8e6', 0.46);
+    frontFill.position.set(-1.6, 2.2, 3.4);
     scene.add(frontFill);
 
-    const accentPoint = new THREE.PointLight('#bd453e', 1.05, 7.5, 1.65);
-    accentPoint.position.set(2.0, 0.68, -1.75);
+    const accentPoint = new THREE.PointLight('#bd453e', 0.62, 7.2, 1.75);
+    accentPoint.position.set(2.0, 0.72, -1.75);
     scene.add(accentPoint);
 
-    // Subtle dark backdrop floor & beveled circular studio plinth
-    const floorGeo = new THREE.CircleGeometry(15, 48);
+    // Seamless dark studio floor that smoothly fades into background (eliminates horizon line cut)
+    const floorGeo = new THREE.CircleGeometry(6.8, 64);
     floorGeo.rotateX(-Math.PI / 2);
+    const floorAlphaCanvas = document.createElement('canvas');
+    floorAlphaCanvas.width = 256;
+    floorAlphaCanvas.height = 256;
+    const fctx = floorAlphaCanvas.getContext('2d');
+    if (fctx) {
+      const fgrad = fctx.createRadialGradient(128, 128, 12, 128, 128, 126);
+      fgrad.addColorStop(0, '#ffffff');
+      fgrad.addColorStop(0.32, '#c8c8c8');
+      fgrad.addColorStop(0.68, '#383838');
+      fgrad.addColorStop(1, '#000000');
+      fctx.fillStyle = fgrad;
+      fctx.fillRect(0, 0, 256, 256);
+    }
+    const floorAlphaTex = new THREE.CanvasTexture(floorAlphaCanvas);
+    floorAlphaTex.colorSpace = THREE.NoColorSpace;
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#0d1014',
-      roughness: 0.92,
-      metalness: 0.08,
+      color: '#0e1217',
+      alphaMap: floorAlphaTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.84,
+      metalness: 0.14,
     });
     ownedGeos.push(floorGeo);
     ownedMats.push(floorMat);
@@ -282,9 +300,9 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
     const bctx = backdropCanvas.getContext('2d');
     if (bctx) {
       const grad = bctx.createRadialGradient(128, 128, 8, 128, 128, 126);
-      grad.addColorStop(0, 'rgba(131,152,168,0.18)');
-      grad.addColorStop(0.55, 'rgba(43,50,59,0.06)');
-      grad.addColorStop(1, 'rgba(11,13,16,0)');
+      grad.addColorStop(0, 'rgba(131,152,168,0.14)');
+      grad.addColorStop(0.55, 'rgba(38,45,54,0.05)');
+      grad.addColorStop(1, 'rgba(10,12,16,0)');
       bctx.fillStyle = grad;
       bctx.fillRect(0, 0, 256, 256);
     }
@@ -518,10 +536,10 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
         activeRig.g.position.set(0, curFlightMix * hoverLift, 0);
         activeRig.g.rotation.set(0, 0, 0);
         activeRig.setFlightState?.(curFlightMix, 0.06, Math.sin(elapsed * 1.4) * 0.08, curFlightMix * 0.32, curFlightMix * 0.55, elapsed);
-        const repulse = wantFlight ? 0.52 + 0.16 * Math.sin(elapsed * 6.0) : 0.12;
-        activeRig.setRepulsorFx?.(repulse, repulse, curUnibeamMix * 1.15, elapsed);
+        const repulse = wantFlight ? 0.46 + 0.14 * Math.sin(elapsed * 6.0) : 0;
+        activeRig.setRepulsorFx?.(repulse, repulse, curUnibeamMix * 1.05, elapsed);
         activeRig.pose(0, 0, 0, elapsed, 0, 0, 0, 0, 0);
-        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 1.35 + curFlightMix * 1.1 + curUnibeamMix * 1.4, 6, dt);
+        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 0.62 + curFlightMix * 0.85 + curUnibeamMix * 1.0, 6, dt);
       } else if (activeCharId === 'neo') {
         const hoverLift = 0.36 + Math.sin(elapsed * 2.4) * 0.05;
         activeRig.g.position.set(0, curFlightMix * hoverLift, 0);
@@ -538,7 +556,7 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
         });
         activeRig.pose(0, 0, 0, elapsed, 0, 0, 0, 0, 0, undefined, eyeLookVec, 0);
         activeRig.setAbilityFx?.(curFlightMix * 0.75 + curUnibeamMix * 0.85, elapsed);
-        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 0.85 + curFlightMix * 0.7 + curUnibeamMix * 0.8, 6, dt);
+        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 0.62 + curFlightMix * 0.7 + curUnibeamMix * 0.8, 6, dt);
       } else {
         const sprintPreviewMix = curUnibeamMix;
         activeRig.g.position.set(0, 0, 0);
@@ -555,7 +573,7 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
         });
         activeRig.pose(elapsed * 7.2 * sprintPreviewMix, sprintPreviewMix, sprintPreviewMix, elapsed, 0, 0, 0, 0, 0, undefined, eyeLookVec, sprintPreviewMix);
         activeRig.setAbilityFx?.(sprintPreviewMix, elapsed);
-        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 0.85 + sprintPreviewMix * 1.1, 6, dt);
+        accentPoint.intensity = THREE.MathUtils.damp(accentPoint.intensity, 0.62 + sprintPreviewMix * 0.95, 6, dt);
       }
 
       accentRingMat.color.lerp(targetAccent, Math.min(1, dt * 8));
@@ -595,6 +613,7 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
 
       for (const geo of ownedGeos) geo.dispose();
       for (const mat of ownedMats) mat.dispose();
+      floorAlphaTex.dispose();
       backdropTex.dispose();
       entityTex?.dispose();
       envRT?.dispose();

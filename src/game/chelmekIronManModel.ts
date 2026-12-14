@@ -279,49 +279,49 @@ function buildProceduralMark7Armor(lowPerf: boolean): ProceduralArmorResult {
   g.name = 'iron_man_procedural_mark85';
 
   const crimsonMat = new THREE.MeshPhysicalMaterial({
-    color: '#9b1114',
-    roughness: 0.14,
-    metalness: 0.92,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.045,
-    envMapIntensity: 2.25,
-    ior: 1.72,
-    specularIntensity: 1.0,
+    color: '#981417',
+    roughness: 0.24,
+    metalness: 0.86,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.15,
+    envMapIntensity: 1.18,
+    ior: 1.56,
+    specularIntensity: 0.88,
   });
   const goldMat = new THREE.MeshPhysicalMaterial({
-    color: '#efc048',
-    roughness: 0.12,
-    metalness: 0.96,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 2.35,
-    ior: 1.75,
-    specularIntensity: 1.0,
+    color: '#e5b84b',
+    roughness: 0.22,
+    metalness: 0.90,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.22,
+    ior: 1.58,
+    specularIntensity: 0.90,
   });
   const titaniumMat = new THREE.MeshStandardMaterial({
-    color: '#232a33',
-    roughness: 0.34,
-    metalness: 0.84,
-    envMapIntensity: 1.65,
+    color: '#252c35',
+    roughness: 0.44,
+    metalness: 0.78,
+    envMapIntensity: 1.05,
   });
   const silverMat = new THREE.MeshStandardMaterial({
-    color: '#dce2ea',
-    roughness: 0.14,
-    metalness: 0.94,
-    envMapIntensity: 2.0,
+    color: '#d4dbe4',
+    roughness: 0.24,
+    metalness: 0.88,
+    envMapIntensity: 1.18,
   });
   const reactorMat = new THREE.MeshStandardMaterial({
     color: '#cffafe',
     emissive: '#38bdf8',
-    emissiveIntensity: 3.4,
-    roughness: 0.08,
+    emissiveIntensity: 2.1,
+    roughness: 0.12,
     metalness: 0.05,
   });
   const thrusterNozzleMat = new THREE.MeshStandardMaterial({
     color: '#181b20',
-    roughness: 0.34,
-    metalness: 0.9,
-    envMapIntensity: 1.4,
+    roughness: 0.42,
+    metalness: 0.84,
+    envMapIntensity: 1.05,
   });
 
   const addPart = (
@@ -570,6 +570,44 @@ interface CachedFbxAssets {
   buffer: ArrayBuffer;
   emissiveTex: THREE.Texture | null;
   specTex: THREE.Texture | null;
+  roughTex: THREE.Texture | null;
+  normalTex: THREE.Texture | null;
+}
+
+function buildRoughnessFromSpecularTex(specTex: THREE.Texture | null): THREE.Texture | null {
+  const img = specTex?.image as (HTMLImageElement | HTMLCanvasElement | undefined);
+  if (!img || typeof document === 'undefined') return null;
+  const w = (img as HTMLImageElement).naturalWidth || img.width || 0;
+  const h = (img as HTMLImageElement).naturalHeight || img.height || 0;
+  if (w < 4 || h < 4) return null;
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, w, h);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+      const rough = Math.round(255 * THREE.MathUtils.clamp(0.72 - lum * 0.48, 0.22, 0.74));
+      d[i] = rough;
+      d[i + 1] = rough;
+      d[i + 2] = rough;
+      d[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const roughTex = new THREE.CanvasTexture(canvas);
+    roughTex.colorSpace = THREE.NoColorSpace;
+    roughTex.anisotropy = 4;
+    roughTex.userData.persistentCache = true;
+    roughTex.needsUpdate = true;
+    return roughTex;
+  } catch {
+    return null;
+  }
 }
 
 function normalizeSkinWeightsToMax4(geometry: THREE.BufferGeometry): void {
@@ -652,6 +690,7 @@ function loadCachedFbxAssets(): Promise<CachedFbxAssets | null> {
             url,
             (tex) => {
               tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+              tex.anisotropy = 4;
               tex.needsUpdate = true;
               resolve(tex);
             },
@@ -660,14 +699,17 @@ function loadCachedFbxAssets(): Promise<CachedFbxAssets | null> {
           );
         });
 
-      const [emissiveTex, specTex] = await Promise.all([
+      const [emissiveTex, specTex, normalTex] = await Promise.all([
         loadOptTex(`${IRON_MAN_TEX_DIR}M-COC_iOS_HERO_Tony_Stark_Iron_Man_Mark_VII_Body_E.png`, true),
         loadOptTex(`${IRON_MAN_TEX_DIR}M-COC_iOS_HERO_Tony_Stark_Iron_Man_Mark_VII_Body_S.png`, false),
+        loadOptTex(`${IRON_MAN_TEX_DIR}M-COC_iOS_HERO_Tony_Stark_Iron_Man_Mark_VII_Body_N.png`, false),
       ]);
       if (emissiveTex) emissiveTex.userData.persistentCache = true;
       if (specTex) specTex.userData.persistentCache = true;
+      if (normalTex) normalTex.userData.persistentCache = true;
+      const roughTex = buildRoughnessFromSpecularTex(specTex);
 
-      return { buffer, emissiveTex, specTex };
+      return { buffer, emissiveTex, specTex, roughTex, normalTex };
     } catch {
       return null;
     }
@@ -837,6 +879,7 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
   visualPivot.add(bootThrusterLight);
 
   let fbxModelGroup: THREE.Group | null = null;
+  let fbxHasWeightedLimbs = false;
   let fbxBones: {
     spine: BoundBoneCtrl | null;
     chest: BoundBoneCtrl | null;
@@ -949,13 +992,13 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
         -center.z * uniformScale,
       );
 
-      // Upgrade FBX Phong materials to AAA PBR Physical materials + Arc Reactor emissive
+      // Upgrade FBX Phong materials to unified AAA PBR Physical materials + Arc Reactor emissive
       const reactorEmitMat = new THREE.MeshStandardMaterial({
-        color: '#e0fbff',
+        color: '#dff8ff',
         emissive: '#38bdf8',
-        emissiveIntensity: 3.4,
-        roughness: 0.1,
-        metalness: 0.1,
+        emissiveIntensity: 2.0,
+        roughness: 0.14,
+        metalness: 0.08,
       });
 
       fbxObj.traverse((child) => {
@@ -973,24 +1016,33 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
             pMat.dispose();
             return reactorEmitMat;
           }
-          if (pMat.map) pMat.map.colorSpace = THREE.SRGBColorSpace;
+          if (pMat.map) {
+            pMat.map.colorSpace = THREE.SRGBColorSpace;
+            pMat.map.anisotropy = 4;
+          }
+          const nMap = pMat.normalMap ?? assets.normalTex ?? null;
+          if (nMap) {
+            nMap.colorSpace = THREE.NoColorSpace;
+            nMap.anisotropy = 4;
+          }
           const physMat = new THREE.MeshPhysicalMaterial({
             name: pMat.name,
-            color: new THREE.Color('#ffffff'),
+            color: new THREE.Color('#eaecee'),
             map: pMat.map ?? null,
-            normalMap: pMat.normalMap ?? null,
-            normalScale: new THREE.Vector2(1.35, 1.35),
+            normalMap: nMap,
+            normalScale: new THREE.Vector2(1.15, 1.15),
             emissiveMap: assets.emissiveTex,
-            emissive: assets.emissiveTex ? new THREE.Color('#67e8f9') : new THREE.Color('#000000'),
-            emissiveIntensity: assets.emissiveTex ? 2.9 : 0,
+            emissive: assets.emissiveTex ? new THREE.Color('#38bdf8') : new THREE.Color('#000000'),
+            emissiveIntensity: assets.emissiveTex ? 1.85 : 0,
             metalnessMap: assets.specTex,
-            metalness: assets.specTex ? 0.92 : 0.88,
-            roughness: 0.15,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.045,
-            envMapIntensity: 2.25,
-            ior: 1.72,
-            specularIntensity: 1.0,
+            metalness: assets.specTex ? 0.86 : 0.82,
+            roughnessMap: assets.roughTex,
+            roughness: assets.roughTex ? 1.0 : 0.28,
+            clearcoat: 0.56,
+            clearcoatRoughness: 0.15,
+            envMapIntensity: 1.18,
+            ior: 1.56,
+            specularIntensity: 0.88,
           });
           pMat.dispose();
           return physMat;
@@ -1000,6 +1052,26 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
 
       modelWrapper.add(fbxObj);
       modelWrapper.updateMatrixWorld(true);
+
+      // Verify whether Rigify limb deform bones actually carry non-zero vertex weights
+      fbxHasWeightedLimbs = false;
+      fbxObj.traverse((child) => {
+        const sm = child as THREE.SkinnedMesh;
+        if (!sm.isSkinnedMesh || !sm.skeleton || !sm.geometry) return;
+        const idxArm = sm.skeleton.bones.findIndex((b) => b.name === 'DEF-upper_armL');
+        if (idxArm < 0) return;
+        const si = sm.geometry.getAttribute('skinIndex');
+        const sw = sm.geometry.getAttribute('skinWeight');
+        if (!si || !sw) return;
+        for (let i = 0; i < si.count; i++) {
+          for (let k = 0; k < si.itemSize; k++) {
+            if (si.array[i * si.itemSize + k] === idxArm && sw.array[i * si.itemSize + k] > 0.02) {
+              fbxHasWeightedLimbs = true;
+              return;
+            }
+          }
+        }
+      });
 
       // Bind Rigify deform bones in neutral upright pose
       fbxBones = {
@@ -1053,14 +1125,16 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
         rotateBoundBone(fbxBones.spine, pose.spinePitch * 0.5, 0, 0);
         rotateBoundBone(fbxBones.chest, pose.spinePitch * 0.5, 0, 0);
         rotateBoundBone(fbxBones.head, pose.headPitch, pose.headYaw, 0);
-        rotateBoundBone(fbxBones.upperArmL, pose.armLeftPitch, 0, pose.armLeftRoll);
-        rotateBoundBone(fbxBones.forearmL, pose.forearmLeftBend, 0, 0);
-        rotateBoundBone(fbxBones.upperArmR, pose.armRightPitch, 0, pose.armRightRoll);
-        rotateBoundBone(fbxBones.forearmR, pose.forearmRightBend, 0, 0);
-        rotateBoundBone(fbxBones.thighL, pose.legLeftPitch, 0, pose.legLeftRoll);
-        rotateBoundBone(fbxBones.shinL, pose.shinLeftBend, 0, 0);
-        rotateBoundBone(fbxBones.thighR, pose.legRightPitch, 0, pose.legRightRoll);
-        rotateBoundBone(fbxBones.shinR, pose.shinRightBend, 0, 0);
+        if (fbxHasWeightedLimbs) {
+          rotateBoundBone(fbxBones.upperArmL, pose.armLeftPitch, 0, pose.armLeftRoll);
+          rotateBoundBone(fbxBones.forearmL, pose.forearmLeftBend, 0, 0);
+          rotateBoundBone(fbxBones.upperArmR, pose.armRightPitch, 0, pose.armRightRoll);
+          rotateBoundBone(fbxBones.forearmR, pose.forearmRightBend, 0, 0);
+          rotateBoundBone(fbxBones.thighL, pose.legLeftPitch, 0, pose.legLeftRoll);
+          rotateBoundBone(fbxBones.shinL, pose.shinLeftBend, 0, 0);
+          rotateBoundBone(fbxBones.thighR, pose.legRightPitch, 0, pose.legRightRoll);
+          rotateBoundBone(fbxBones.shinR, pose.shinRightBend, 0, 0);
+        }
 
         visualPivot.updateMatrixWorld(true);
         syncAnchorToBone(chestAnchor, fbxBones.chestBone, 0.16);
@@ -1146,20 +1220,20 @@ export function createIronManVisualRig(lowPerf: boolean, textures?: EntityTextur
       const r = THREE.MathUtils.clamp(rightInt, 0, 1.5);
       const u = THREE.MathUtils.clamp(unibeamInt, 0, 1.5);
 
-      leftPalmGlow.mat.opacity = 0.36 + Math.min(0.64, l * 0.85);
-      leftPalmGlow.sp.scale.setScalar(0.11 + l * 0.34);
-      leftHandLight.intensity = 0.45 + l * 18.0;
+      leftPalmGlow.mat.opacity = l > 0.02 ? Math.min(0.95, 0.14 + l * 0.85) : 0;
+      leftPalmGlow.sp.scale.setScalar(0.08 + l * 0.32);
+      leftHandLight.intensity = l > 0.02 ? 0.35 + l * 16.0 : 0;
 
-      rightPalmGlow.mat.opacity = 0.36 + Math.min(0.64, r * 0.85);
-      rightPalmGlow.sp.scale.setScalar(0.11 + r * 0.34);
-      rightHandLight.intensity = 0.45 + r * 18.0;
+      rightPalmGlow.mat.opacity = r > 0.02 ? Math.min(0.95, 0.14 + r * 0.85) : 0;
+      rightPalmGlow.sp.scale.setScalar(0.08 + r * 0.32);
+      rightHandLight.intensity = r > 0.02 ? 0.35 + r * 16.0 : 0;
 
-      const chestIdle = 0.55 * pulse;
-      chestGlow.mat.opacity = Math.min(1, chestIdle + u * 0.72);
-      chestGlow.sp.scale.setScalar(0.16 * pulse + u * 0.52);
+      const chestIdle = 0.28 * pulse;
+      chestGlow.mat.opacity = Math.min(0.95, chestIdle + u * 0.68);
+      chestGlow.sp.scale.setScalar(0.12 * pulse + u * 0.48);
       chestUnibeamCoreMat.opacity = Math.min(0.96, u * 0.95);
       chestUnibeamCore.scale.setScalar(0.75 + u * 1.45);
-      chestLight.intensity = 1.2 * pulse + u * 34.0 + Math.max(l, r) * 3.5;
+      chestLight.intensity = 0.65 * pulse + u * 28.0 + Math.max(l, r) * 3.5;
     },
     setShadowOpacity: (opacity) => {
       shadowMat.opacity = opacity;

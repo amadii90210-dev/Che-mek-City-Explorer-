@@ -3171,14 +3171,14 @@ export function ChelmekHud({
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-[22%] overflow-hidden ring-1 ring-white/15 shadow-lg shrink-0 bg-[#0b1014]">
                   <img
-                    src={resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_f3037ab8.png')}
-                    alt="Chełmek Szpont"
+                    src={resolvePublicAssetUrl('assets/aistudio/67b50fb0-f64d-11f1-a4c3-012e9b964398__1__7417984f_7417984f.webp')}
+                    alt="Chełmek Explore 3D"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       const img = e.currentTarget;
                       if (!img.dataset.fb) {
                         img.dataset.fb = '1';
-                        img.src = resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_099f2234.jpg');
+                        img.src = resolvePublicAssetUrl('pwa-512x512.png');
                       } else {
                         img.style.display = 'none';
                       }

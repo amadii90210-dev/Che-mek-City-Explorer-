@@ -1,0 +1,500 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { ChelmekPlayerRig } from './chelmekModels';
+import type { EntityTextureSet } from './chelmekTextures';
+import type { SharedUniforms } from './chelmekTypes';
+
+export type GlbPlayableCharacterId = 'neo' | 'wonderwoman';
+
+export const GLB_MODEL_PATHS: Record<GlbPlayableCharacterId, string> = {
+  neo: '/assets/models/Neo.glb',
+  wonderwoman: '/assets/models/Wonder_Woman.glb',
+};
+
+interface CachedGlbEntry {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+const _footPosL = new THREE.Vector3();
+const _footPosR = new THREE.Vector3();
+const _liftTint = new THREE.Color('#e6e2da');
+
+// Shared in-memory GLB cache so scenes instantiate synchronously once preloaded
+const glbCache = new Map<string, CachedGlbEntry>();
+const glbLoadingPromises = new Map<string, Promise<CachedGlbEntry | null>>();
+
+function loadGlbEntry(url: string): Promise<CachedGlbEntry | null> {
+  const cached = glbCache.get(url);
+  if (cached) return Promise.resolve(cached);
+
+  const existingPromise = glbLoadingPromises.get(url);
+  if (existingPromise) return existingPromise;
+
+  const loader = new GLTFLoader();
+  const promise = new Promise<CachedGlbEntry | null>((resolve) => {
+    loader.load(
+      url,
+      (gltf) => {
+        const root = gltf.scene;
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.03) {
+          root.position.y -= box.min.y;
+        }
+        const entry: CachedGlbEntry = {
+          scene: root,
+          animations: gltf.animations ?? [],
+        };
+        glbCache.set(url, entry);
+        resolve(entry);
+      },
+      undefined,
+      (err) => {
+        console.warn(`[chelmekGlbCharacterRig] Failed to load ${url}:`, err);
+        resolve(null);
+      },
+    );
+  });
+
+  glbLoadingPromises.set(url, promise);
+  return promise;
+}
+
+/** Preloads a single character GLB into cache. */
+export function preloadCharacterGlb(charId: GlbPlayableCharacterId): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  return loadGlbEntry(GLB_MODEL_PATHS[charId]).then(() => undefined);
+}
+
+/** Preloads both GLB character models (Neo & Wonder Woman) in background. */
+export function preloadAllCharacterGlbs(): void {
+  if (typeof window === 'undefined') return;
+  (Object.keys(GLB_MODEL_PATHS) as GlbPlayableCharacterId[]).forEach((id) => {
+    void preloadCharacterGlb(id);
+  });
+}
+
+type ClipSlot = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'fall' | 'fly' | 'attack';
+
+function pickClip(clips: THREE.AnimationClip[], candidates: string[]): THREE.AnimationClip | null {
+  for (const name of candidates) {
+    const exact = THREE.AnimationClip.findByName(clips, name);
+    if (exact) return exact;
+  }
+  const lowerCandidates = candidates.map((c) => c.toLowerCase());
+  for (const clip of clips) {
+    const ln = clip.name.toLowerCase();
+    if (lowerCandidates.some((c) => ln.includes(c))) return clip;
+  }
+  return clips[0] ?? null;
+}
+
+/**
+ * Creates a rigged 3D GLB character controller for Neo (Matrix) or Wonder Woman.
+ * Uses SkeletonUtils.clone for safe SkinnedMesh duplication, per-instance material clones
+ * for safe disposal/emissive FX, THREE.AnimationMixer with crossfades, and dynamic coat bones on Neo.
+ */
+export function createGlbCharacterRig(
+  charId: GlbPlayableCharacterId,
+  textures?: EntityTextureSet,
+  _uniforms?: SharedUniforms,
+): ChelmekPlayerRig {
+  const g = new THREE.Group();
+  g.name = `glb_char_${charId}_root`;
+
+  const visualPivot = new THREE.Group();
+  visualPivot.name = `visual_pivot_${charId}`;
+  g.add(visualPivot);
+
+  // Fallback weapon mount if hand bone is not yet attached
+  const weaponMount = new THREE.Group();
+  weaponMount.name = `weapon_mount_${charId}`;
+  weaponMount.position.set(0.22, 0.98, 0.22);
+  weaponMount.rotation.x = Math.PI / 2;
+  visualPivot.add(weaponMount);
+
+  const footMarkerL = new THREE.Object3D();
+  footMarkerL.position.set(0.16, 0.02, 0.02);
+  visualPivot.add(footMarkerL);
+
+  const footMarkerR = new THREE.Object3D();
+  footMarkerR.position.set(-0.16, 0.02, 0.02);
+  visualPivot.add(footMarkerR);
+
+  let shadowGeo: THREE.PlaneGeometry | null = null;
+  let shadowMat: THREE.MeshBasicMaterial | null = null;
+  if (textures?.contactShadowMap) {
+    shadowGeo = new THREE.PlaneGeometry(1.22, 1.22);
+    shadowMat = new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = 0.012;
+    g.add(shadowPlane);
+  }
+
+  let disposed = false;
+  let modelGroup: THREE.Group | null = null;
+  let mixer: THREE.AnimationMixer | null = null;
+  const actions: Partial<Record<ClipSlot, THREE.AnimationAction>> = {};
+  let currentSlot: ClipSlot | null = null;
+  let skirtFrontBone: THREE.Object3D | null = null;
+  let skirtBackBone: THREE.Object3D | null = null;
+  let skirtFrontBaseRotX = 0;
+  let skirtBackBaseRotX = 0;
+
+  const ownedMaterials: THREE.MeshStandardMaterial[] = [];
+  const baseEmissives: Array<{ mat: THREE.MeshStandardMaterial; color: THREE.Color; intensity: number }> = [];
+
+  const modelUrl = GLB_MODEL_PATHS[charId];
+
+  const crossFadeTo = (targetSlot: ClipSlot, duration = 0.16, timeScale = 1.0) => {
+    const nextAction = actions[targetSlot] ?? actions.idle;
+    if (!nextAction) return;
+    nextAction.setEffectiveTimeScale(timeScale);
+
+    if (currentSlot === targetSlot) {
+      if (!nextAction.isRunning()) nextAction.play();
+      return;
+    }
+
+    const prevAction = currentSlot ? actions[currentSlot] : null;
+    currentSlot = targetSlot;
+
+    nextAction.enabled = true;
+    nextAction.reset();
+    nextAction.setEffectiveWeight(1);
+    nextAction.play();
+
+    if (prevAction && prevAction !== nextAction) {
+      prevAction.crossFadeTo(nextAction, duration, true);
+    }
+  };
+
+  const attachModelEntry = (entry: CachedGlbEntry) => {
+    if (disposed) return;
+
+    const cloned = cloneSkeleton(entry.scene) as THREE.Group;
+    modelGroup = cloned;
+
+    cloned.traverse((obj) => {
+      if (charId === 'neo') {
+        if (obj.name === 'SkirtFront') {
+          skirtFrontBone = obj;
+          skirtFrontBaseRotX = obj.rotation.x;
+        } else if (obj.name === 'SkirtBack') {
+          skirtBackBone = obj;
+          skirtBackBaseRotX = obj.rotation.x;
+        }
+      }
+
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+
+      const cloneMat = (m: THREE.Material): THREE.Material => {
+        const c = m.clone();
+        if (c instanceof THREE.MeshStandardMaterial) {
+          const matName = (c.name || '').toLowerCase();
+
+          if (charId === 'wonderwoman') {
+            c.envMapIntensity = Math.max(c.envMapIntensity ?? 1.0, 1.25);
+            c.metalness = Math.max(c.metalness, 0.36);
+            c.roughness = Math.min(c.roughness, 0.48);
+          } else if (charId === 'neo') {
+            const isGlasses = matName.includes('glasses') || matName.includes('eye');
+            const isCoatOrCloth =
+              matName.includes('skirt') ||
+              matName.includes('top') ||
+              matName.includes('arms') ||
+              matName.includes('pants');
+            if (isCoatOrCloth) {
+              c.side = THREE.DoubleSide;
+              c.envMapIntensity = 0.65;
+              c.metalness = 0.06;
+              c.roughness = 0.62;
+            } else if (isGlasses) {
+              c.side = THREE.DoubleSide;
+              c.envMapIntensity = 1.45;
+              c.metalness = 0.78;
+              c.roughness = 0.12;
+            } else {
+              c.envMapIntensity = 0.85;
+              c.metalness = Math.min(c.metalness, 0.14);
+              c.roughness = Math.max(0.4, Math.min(c.roughness, 0.72));
+            }
+          }
+
+          if (c.emissive.getHex() === 0 || c.emissiveIntensity <= 0.02) {
+            if (c.map) {
+              // Modulate subtle shadow-lift by the diffuse texture so black cloth stays rich black
+              c.emissiveMap = c.map;
+              c.emissive.set('#ffffff');
+              c.emissiveIntensity = charId === 'neo' ? 0.05 : 0.07;
+            } else {
+              c.emissive.copy(c.color).lerp(_liftTint, 0.12);
+              c.emissiveIntensity = c.metalness > 0.5 ? 0.06 : 0.09;
+            }
+          }
+
+          ownedMaterials.push(c);
+          baseEmissives.push({
+            mat: c,
+            color: c.emissive.clone(),
+            intensity: c.emissiveIntensity,
+          });
+        }
+        return c;
+      };
+
+      if (Array.isArray(mesh.material)) {
+        mesh.material = mesh.material.map(cloneMat);
+      } else if (mesh.material) {
+        mesh.material = cloneMat(mesh.material);
+      }
+    });
+
+    visualPivot.add(cloned);
+
+    // Bind exact GLB AnimationMixer clips
+    const clips = entry.animations;
+    if (clips.length > 0) {
+      mixer = new THREE.AnimationMixer(cloned);
+      if (charId === 'neo') {
+        const idleC = pickClip(clips, ['Idle']);
+        const walkC = pickClip(clips, ['Walk', 'Idle']);
+        const runC = pickClip(clips, ['Run', 'Walk']);
+        const jumpC = pickClip(clips, ['Jump', 'Fly']);
+        const fallC = pickClip(clips, ['Fall', 'Jump']);
+        const flyC = pickClip(clips, ['Fly', 'Jump']);
+        const attackC = pickClip(clips, ['Attack', 'Idle']);
+        if (idleC) actions.idle = mixer.clipAction(idleC);
+        if (walkC) actions.walk = mixer.clipAction(walkC);
+        if (runC) actions.run = mixer.clipAction(runC);
+        if (runC) actions.sprint = mixer.clipAction(runC);
+        if (jumpC) actions.jump = mixer.clipAction(jumpC);
+        if (fallC) actions.fall = mixer.clipAction(fallC);
+        if (flyC) actions.fly = mixer.clipAction(flyC);
+        if (attackC) actions.attack = mixer.clipAction(attackC);
+      } else {
+        const idleC = pickClip(clips, ['Idle']);
+        const walkC = pickClip(clips, ['Casual_Walk', 'Run_02', 'Idle']);
+        const runC = pickClip(clips, ['Run_02', 'RunFast', 'Casual_Walk']);
+        const sprintC = pickClip(clips, ['RunFast', 'Run_02']);
+        const jumpC = pickClip(clips, ['Jump_Run', 'RunFast']);
+        const fallC = pickClip(clips, ['Dive_Down_and_Land', 'Jump_Run']);
+        const attackC = pickClip(clips, ['Charged_Spell_Cast', 'Idle']);
+        if (idleC) actions.idle = mixer.clipAction(idleC);
+        if (walkC) actions.walk = mixer.clipAction(walkC);
+        if (runC) actions.run = mixer.clipAction(runC);
+        if (sprintC) actions.sprint = mixer.clipAction(sprintC);
+        if (jumpC) actions.jump = mixer.clipAction(jumpC);
+        if (fallC) actions.fall = mixer.clipAction(fallC);
+        if (attackC) actions.attack = mixer.clipAction(attackC);
+      }
+
+      if (actions.idle) {
+        currentSlot = 'idle';
+        actions.idle.play();
+      }
+    }
+  };
+
+  const cached = glbCache.get(modelUrl);
+  if (cached) {
+    attachModelEntry(cached);
+  } else {
+    void loadGlbEntry(modelUrl).then((entry) => {
+      if (entry) attachModelEntry(entry);
+    });
+  }
+
+  let lastTime = -1;
+  let airborneState = {
+    vy: 0,
+    agl: 0,
+    isFlying: false,
+    windup: 0,
+    pitchRad: 0,
+    bankRad: 0,
+    speedNorm: 0,
+    time: 0,
+  };
+  let riding = false;
+
+  return {
+    g,
+    weaponMount,
+    characterId: charId,
+    inspectMeta: {
+      hasSssSkin: false,
+      morphCount: 0,
+      hasTwoLayerEyes: false,
+      hasHairCards: false,
+      isMech: false,
+      hasTransformRig: false,
+      hasGlbAnimator: true,
+      getFootWorldY: () => {
+        footMarkerL.getWorldPosition(_footPosL);
+        footMarkerR.getWorldPosition(_footPosR);
+        return [_footPosL.y, _footPosR.y];
+      },
+    },
+    setAirborneState: (state) => {
+      airborneState = {
+        ...state,
+        windup: state.windup ?? 0,
+      };
+    },
+    pose: (
+      walkPhase,
+      walkMix,
+      sprintMix,
+      time,
+      aimMix = 0,
+      aimPitch = 0,
+      recoil = 0,
+      _footOffsetL = 0,
+      _footOffsetR = 0,
+      _leftGripWorld = null,
+      _lookAtTarget = null,
+      exertion = 0,
+    ) => {
+      riding = false;
+      const dt = lastTime < 0 ? 0.016 : Math.min(0.05, Math.max(0.0001, time - lastTime));
+      lastTime = time;
+
+      const windup = airborneState.windup ?? 0;
+      const isFlying = charId === 'neo' && airborneState.isFlying;
+      const isAirborne = !isFlying && airborneState.agl > 0.45;
+
+      // Select animation clip and playback cadence
+      if (mixer) {
+        if (isFlying) {
+          crossFadeTo('fly', 0.16, 0.95 + airborneState.speedNorm * 0.4);
+        } else if (windup > 0.05) {
+          crossFadeTo('jump', 0.08, 0.55);
+        } else if (isAirborne) {
+          if (airborneState.vy > 1.2) {
+            crossFadeTo('jump', 0.12, 1.0);
+          } else {
+            crossFadeTo('fall', 0.14, 1.0);
+          }
+        } else if (aimMix > 0.55 && walkMix < 0.25 && recoil > 0.08) {
+          crossFadeTo('attack', 0.1, 1.15);
+        } else if (walkMix > 0.12) {
+          if (charId === 'wonderwoman' && (sprintMix > 0.55 || exertion > 0.65)) {
+            crossFadeTo('sprint', 0.14, 1.08 + sprintMix * 0.25);
+          } else if (sprintMix > 0.28 || exertion > 0.4) {
+            crossFadeTo('run', 0.14, 1.0 + sprintMix * 0.22);
+          } else {
+            crossFadeTo('walk', 0.16, 0.95 + walkMix * 0.15);
+          }
+        } else {
+          crossFadeTo('idle', 0.2, 1.0);
+        }
+
+        mixer.update(dt);
+      }
+
+      // Dynamic Neo trenchcoat bone billowing on top of AnimationMixer
+      if (charId === 'neo' && (skirtFrontBone || skirtBackBone)) {
+        const airSpeedFactor = isFlying
+          ? 0.45 + airborneState.speedNorm * 0.85
+          : isAirborne
+            ? Math.min(1.0, Math.abs(airborneState.vy) / 18 + 0.3)
+            : walkMix * (0.25 + sprintMix * 0.55);
+        const flutter = Math.sin(time * (8.5 + airSpeedFactor * 7.5)) * (0.04 + airSpeedFactor * 0.14);
+        if (skirtBackBone) {
+          skirtBackBone.rotation.x = skirtBackBaseRotX - airSpeedFactor * 0.38 + flutter;
+        }
+        if (skirtFrontBone) {
+          skirtFrontBone.rotation.x = skirtFrontBaseRotX + airSpeedFactor * 0.2 + flutter * 0.6;
+        }
+      }
+
+      // Root kinematics for grounded stride, crouch windup, and Matrix flight banking
+      if (isFlying) {
+        const hoverBob = Math.sin(time * 2.8) * 0.045 * (1 - Math.min(0.85, airborneState.speedNorm));
+        const forwardPitch =
+          0.18 + airborneState.speedNorm * 0.88 + airborneState.pitchRad * 0.55;
+        visualPivot.position.set(0, hoverBob, -recoil * 0.04);
+        visualPivot.rotation.set(
+          THREE.MathUtils.clamp(forwardPitch, -0.45, 1.25),
+          Math.sin(time * 2.1) * 0.025,
+          THREE.MathUtils.clamp(-airborneState.bankRad, -0.72, 0.72),
+        );
+      } else if (windup > 0.02) {
+        visualPivot.position.set(0, -windup * 0.22, 0);
+        visualPivot.rotation.set(windup * 0.34, 0, 0);
+      } else {
+        const forwardLean =
+          (0.05 + 0.16 * sprintMix) * walkMix +
+          (isAirborne ? THREE.MathUtils.clamp(-airborneState.vy * 0.012, -0.18, 0.22) : 0);
+        const strideSway = Math.sin(walkPhase) * (0.02 + 0.03 * sprintMix) * walkMix;
+        visualPivot.position.set(0, 0, -recoil * 0.035);
+        visualPivot.rotation.set(
+          forwardLean + aimPitch * 0.24 * aimMix,
+          0,
+          strideSway,
+        );
+      }
+
+      weaponMount.position.set(0.22, 0.98, 0.22 - recoil * 0.04);
+      weaponMount.rotation.x = Math.PI / 2 + aimPitch * 0.72 * aimMix;
+    },
+    ride: (pedalPhase) => {
+      riding = true;
+      if (mixer) {
+        crossFadeTo('idle', 0.18, 0.5);
+        mixer.update(0.016);
+      }
+      visualPivot.position.set(0, -0.14, 0);
+      visualPivot.rotation.set(0.26, Math.sin(pedalPhase) * 0.04, 0);
+      void riding;
+    },
+    setJacket: (hex) => {
+      ownedMaterials.forEach((m) => {
+        m.color.set(hex);
+      });
+    },
+    setAbilityFx: (intensity, time = 0) => {
+      const pulse = intensity > 0.01 ? intensity * (0.78 + 0.22 * Math.sin(time * 9.0)) : 0;
+      for (const entry of baseEmissives) {
+        if (pulse <= 0.01) {
+          entry.mat.emissive.copy(entry.color);
+          entry.mat.emissiveIntensity = entry.intensity;
+        } else if (charId === 'wonderwoman') {
+          entry.mat.emissive.set('#f59e0b');
+          entry.mat.emissiveIntensity = Math.max(entry.intensity, pulse * 0.72);
+        } else if (charId === 'neo') {
+          entry.mat.emissive.set('#22c55e');
+          entry.mat.emissiveIntensity = Math.max(entry.intensity, pulse * 0.52);
+        }
+      }
+    },
+    dispose: () => {
+      disposed = true;
+      if (mixer && modelGroup) {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(modelGroup);
+      }
+      mixer = null;
+      for (const m of ownedMaterials) {
+        m.dispose();
+      }
+      ownedMaterials.length = 0;
+      baseEmissives.length = 0;
+      shadowGeo?.dispose();
+      shadowMat?.dispose();
+    },
+  };
+}

@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "description": "Zoptymalizowane modele GLB roslinnosci z paczki vegetation_pack (trawy, kwiaty, paprocie, krzewy) dla public/assets/foliage/",
+  "entries": [
+    {
+      "id": "narrowleaf-grass",
+      "file": "narrowleaf_grass.glb",
+      "category": "grass",
+      "enabled": true,
+      "scaleMultiplier": 1.15,
+      "minScale": 0.78,
+      "maxScale": 1.32,
+      "density": 0.9,
+      "windSway": 1.05,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "forest-fern",
+      "file": "forest_fern.glb",
+      "category": "grass",
+      "enabled": true,
+      "scaleMultiplier": 1.45,
+      "minScale": 0.75,
+      "maxScale": 1.3,
+      "density": 0.55,
+      "windSway": 0.65,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "meadow-chamomile",
+      "file": "meadow_chamomile.glb",
+      "category": "flower",
+      "enabled": true,
+      "scaleMultiplier": 1.35,
+      "minScale": 0.75,
+      "maxScale": 1.3,
+      "density": 1.0,
+      "windSway": 0.95,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "chamomile-cluster",
+      "file": "chamomile_cluster.glb",
+      "category": "flower",
+      "enabled": true,
+      "scaleMultiplier": 1.45,
+      "minScale": 0.8,
+      "maxScale": 1.35,
+      "density": 0.95,
+      "windSway": 0.85,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "spindle-bush",
+      "file": "spindle_bush.glb",
+      "category": "bush",
+      "enabled": true,
+      "scaleMultiplier": 4.4,
+      "minScale": 0.78,
+      "maxScale": 1.35,
+      "density": 1.0,
+      "windSway": 0.45,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "burdock-shrub",
+      "file": "burdock_shrub.glb",
+      "category": "bush",
+      "enabled": true,
+      "scaleMultiplier": 2.3,
+      "minScale": 0.75,
+      "maxScale": 1.28,
+      "density": 0.9,
+      "windSway": 0.55,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "heather-scrub",
+      "file": "heather_scrub.glb",
+      "category": "bush",
+      "enabled": true,
+      "scaleMultiplier": 2.8,
+      "minScale": 0.8,
+      "maxScale": 1.3,
+      "density": 0.85,
+      "windSway": 0.5,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    },
+    {
+      "id": "woodland-fern",
+      "file": "woodland_fern.glb",
+      "category": "bush",
+      "enabled": true,
+      "scaleMultiplier": 1.8,
+      "minScale": 0.82,
+      "maxScale": 1.32,
+      "density": 0.75,
+      "windSway": 0.6,
+      "castShadow": false,
+      "yawOffsetDeg": 0
+    }
+  ]
+}

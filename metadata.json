@@ -1,0 +1,6 @@
+{
+  "name": "Chełmek Explore 3D",
+  "description": "Realistyczna gra eksploracyjna 3D Gminy Chełmek (32-660) w Three.js PBR: Neo, Wonder Woman i Iron Man.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

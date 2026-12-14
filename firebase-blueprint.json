@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "Player Profile",
+      "description": "Private player save profile storing character selection and exploration preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nick": {
+          "type": "string",
+          "description": "Display nickname of the player.",
+          "minLength": 3,
+          "maxLength": 18
+        },
+        "selectedCharacter": {
+          "type": "string",
+          "description": "Selected playable character identifier.",
+          "enum": ["kacper", "zuzia", "ironman"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["ownerId", "nick", "selectedCharacter", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Per-user private player profile and settings document keyed by owner UID."
+    }
+  }
+}

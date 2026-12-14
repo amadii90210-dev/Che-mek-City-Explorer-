@@ -27,3 +27,4 @@ W środowisku produkcyjnym aplikację uruchamia `npm start` (`node server.ts` na
 Skopiuj `.env.example` do `.env` i ustaw sekret na serwerze (nigdy w kodzie klienta):
 - `GEMINI_API_KEY` — opcjonalny klucz do serwerowego endpointu `/api/gemini/advisor`
 - `APP_URL` — publiczny adres HTTPS aplikacji
+Mon Dec 14 07:48:09 AM UTC 2026

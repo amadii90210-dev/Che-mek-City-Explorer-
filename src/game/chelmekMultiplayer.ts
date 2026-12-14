@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createChelmekBike, createChelmekCar, createCitizenFactory, type CitizenFactory, type CitizenRig } from './chelmekModels';
 import { getVehicleSlotsByRoles } from './chelmekVehicleAssets';
 import type { EntityTextureSet } from './chelmekTextures';
+import { isStaticHost } from './chelmekAssetUrl';
 import type { MultiplayerHudState, RemotePlayerMarker, WeaponId } from './chelmekTypes';
 
 interface NetPlayerState {
@@ -141,7 +142,7 @@ export class ChelmekMultiplayer {
   }
 
   connect(): void {
-    if (this.disposed || this.authFailed || !this.authToken || typeof window === 'undefined') return;
+    if (this.disposed || this.authFailed || !this.authToken || typeof window === 'undefined' || isStaticHost()) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }

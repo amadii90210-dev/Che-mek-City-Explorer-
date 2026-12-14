@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isStaticHost } from './chelmekAssetUrl';
 import {
   NATURE_ATLAS_COUNTS,
   NATURE_PHOTO_CATALOG,
@@ -797,7 +798,9 @@ export function createNaturePhotoAtlases(
     }
   };
 
-  void loadAll();
+  if (!isStaticHost()) {
+    void loadAll();
+  }
 
   return {
     macro: macroArr.tex,

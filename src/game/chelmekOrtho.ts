@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isStaticHost } from './chelmekAssetUrl';
 import { GEO_ORIGIN, WORLD_BOUNDS } from './chelmekData';
 
 const RAD = Math.PI / 180;
@@ -187,7 +188,9 @@ export function createChelmekOrthoLoader(
     }
   };
 
-  void loadAsync();
+  if (!isStaticHost()) {
+    void loadAsync();
+  }
 
   return {
     texture,

@@ -30,7 +30,9 @@ export function validatePasswordInput(raw: string): string | null {
 }
 
 async function postAuth(endpoint: '/api/auth/register' | '/api/auth/login', nick: string, password: string): Promise<AuthSession> {
-  const res = await fetch(endpoint, {
+  const baseUrl = typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !window.location.origin.includes('github.io') ? window.location.origin : '';
+  const url = `${baseUrl}${endpoint}`;
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ nick: nick.trim().replace(/\s+/g, ' '), password }),

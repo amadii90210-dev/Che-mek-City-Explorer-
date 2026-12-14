@@ -41,6 +41,7 @@ import {
   normalizeCharacterId,
   type CharacterId,
 } from '../game/chelmekCharacters';
+import { isStaticHost, resolvePublicAssetUrl } from '../game/chelmekAssetUrl';
 import { preloadAllCharacterGlbs } from '../game/chelmekGlbCharacterRig';
 import { INTRO_TRACK_TITLE } from '../game/chelmekIntroMusic';
 import {
@@ -98,14 +99,14 @@ const STAT_SEGMENTS = [1, 2, 3, 4, 5] as const;
 
 export const CHELMEK_ART = {
   // Official 3D Coat of Arms relief of Chełmek (stag antlers, cogwheel, shoemaker's boot)
-  EMBLEM_3D: '/assets/aistudio/67b50fb0-f64d-11f1-a4c3-012e9b964398__1__7417984f.webp',
+  EMBLEM_3D: resolvePublicAssetUrl('assets/aistudio/67b50fb0-f64d-11f1-a4c3-012e9b964398__1__7417984f.webp'),
   // Cinematic dusk panorama over Przemsza river, highway police chase & illuminated roadside Chełmek monument
-  RIVER_VISTA: '/assets/aistudio/88ad9cf0-f64d-11f1-a4c3-012e9b964398_f2b08340.jpg',
+  RIVER_VISTA: resolvePublicAssetUrl('assets/aistudio/88ad9cf0-f64d-11f1-a4c3-012e9b964398_f2b08340.jpg'),
   // Rain-slicked cobblestone street at night, glowing Chełmek Szpont neon & town crest
-  RAIN_STREET_JPG: '/assets/aistudio/88abef40-f64d-11f1-a4c3-012e9b964398_990b1298.jpg',
+  RAIN_STREET_JPG: resolvePublicAssetUrl('assets/aistudio/88abef40-f64d-11f1-a4c3-012e9b964398_990b1298.jpg'),
   // Legacy icons
-  ICON_PNG: '/assets/aistudio/chelmek_szpont_app_icon_512_f3037ab8.png',
-  ICON_JPG: '/assets/aistudio/chelmek_szpont_app_icon_512_099f2234.jpg',
+  ICON_PNG: resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_f3037ab8.png'),
+  ICON_JPG: resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_099f2234.jpg'),
 } as const;
 
 interface NoirSlide {
@@ -586,8 +587,8 @@ function SettingsControlsGrid({
   );
 }
 
-const SZPONT_ICON_PNG = '/assets/aistudio/chelmek_szpont_app_icon_512_f3037ab8.png';
-const SZPONT_ICON_JPG = '/assets/aistudio/chelmek_szpont_app_icon_512_099f2234.jpg';
+const SZPONT_ICON_PNG = resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_f3037ab8.png');
+const SZPONT_ICON_JPG = resolvePublicAssetUrl('assets/aistudio/chelmek_szpont_app_icon_512_099f2234.jpg');
 
 function SzpontEmblem({
   className = 'w-12 h-12',
@@ -698,6 +699,7 @@ export function LoadingOverlay({
   }, [phase, selectedCharId]);
 
   useEffect(() => {
+    if (isStaticHost()) return;
     let cancelled = false;
     fetch('/api/online')
       .then((r) => (r.ok ? r.json() : null))
@@ -737,7 +739,7 @@ export function LoadingOverlay({
     setSubmitting(true);
     try {
       const cleanNick = nickInput.trim().replace(/\s+/g, ' ');
-      const isStatic = typeof window !== 'undefined' && window.location.origin.includes('github.io');
+      const isStatic = isStaticHost();
       let session;
       if (isStatic) {
         const uid = `u_${cleanNick.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Math.abs(cleanNick.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0))}`;

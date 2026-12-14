@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import type { EntityTextureSet } from './chelmekTextures';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
 
-export const IRON_MAN_FBX_URL = '/assets/models/iron-man/iron-man.fbx';
-const IRON_MAN_MANIFEST_URL = '/assets/models/iron-man/manifest.json';
-const IRON_MAN_TEX_DIR = '/assets/models/iron-man/textures/';
+export const IRON_MAN_FBX_URL = resolvePublicAssetUrl('assets/models/iron-man/iron-man.fbx');
+const IRON_MAN_MANIFEST_URL = resolvePublicAssetUrl('assets/models/iron-man/manifest.json');
+const IRON_MAN_TEX_DIR = resolvePublicAssetUrl('assets/models/iron-man/textures/');
 
 const STRIP_NAMES = new Set([
   'Lamp',
@@ -634,8 +635,8 @@ function loadCachedFbxAssets(): Promise<CachedFbxAssets | null> {
       if (!manifest?.enabled || !manifest.file) return null;
 
       const fbxUrl = manifest.file.startsWith('/')
-        ? manifest.file
-        : `/assets/models/iron-man/${manifest.file}`;
+        ? resolvePublicAssetUrl(manifest.file)
+        : resolvePublicAssetUrl(`assets/models/iron-man/${manifest.file}`);
       const fbxRes = await fetch(fbxUrl);
       if (!fbxRes.ok) return null;
       const fbxCt = (fbxRes.headers.get('content-type') || '').toLowerCase();

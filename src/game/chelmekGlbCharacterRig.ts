@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
+import { detectSoftwareWebGL } from './chelmekGlUtils';
 import type { ChelmekPlayerRig } from './chelmekModels';
 import type { EntityTextureSet } from './chelmekTextures';
 import type { SharedUniforms } from './chelmekTypes';
 
 export type GlbPlayableCharacterId = 'neo' | 'wonderwoman';
+export type GlbLoadStatus = 'idle' | 'loading' | 'loaded' | 'error';
 
 export const GLB_MODEL_PATHS: Record<GlbPlayableCharacterId, string> = {
-  neo: '/assets/models/Neo.glb',
-  wonderwoman: '/assets/models/Wonder_Woman.glb',
+  neo: resolvePublicAssetUrl('assets/models/Neo.glb'),
+  wonderwoman: resolvePublicAssetUrl('assets/models/Wonder_Woman.glb'),
 };
 
 interface CachedGlbEntry {
@@ -24,39 +27,95 @@ const _liftTint = new THREE.Color('#e6e2da');
 // Shared in-memory GLB cache so scenes instantiate synchronously once preloaded
 const glbCache = new Map<string, CachedGlbEntry>();
 const glbLoadingPromises = new Map<string, Promise<CachedGlbEntry | null>>();
+const glbStatusById = new Map<GlbPlayableCharacterId, GlbLoadStatus>();
+const statusListeners = new Map<GlbPlayableCharacterId, Set<(status: GlbLoadStatus) => void>>();
 
-function loadGlbEntry(url: string): Promise<CachedGlbEntry | null> {
+function setCharStatus(charId: GlbPlayableCharacterId, status: GlbLoadStatus): void {
+  glbStatusById.set(charId, status);
+  const listeners = statusListeners.get(charId);
+  if (listeners) {
+    for (const cb of listeners) cb(status);
+  }
+}
+
+export function getGlbLoadStatus(charId: GlbPlayableCharacterId): GlbLoadStatus {
+  const url = GLB_MODEL_PATHS[charId];
+  if (glbCache.has(url)) return 'loaded';
+  return glbStatusById.get(charId) ?? 'idle';
+}
+
+export function subscribeGlbLoadStatus(
+  charId: GlbPlayableCharacterId,
+  listener: (status: GlbLoadStatus) => void,
+): () => void {
+  let set = statusListeners.get(charId);
+  if (!set) {
+    set = new Set();
+    statusListeners.set(charId, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+  };
+}
+
+function isGlbMagic(buf: ArrayBuffer): boolean {
+  if (buf.byteLength < 32) return false;
+  return new DataView(buf).getUint32(0, true) === 0x46546c67;
+}
+
+function loadGlbEntry(url: string, charId?: GlbPlayableCharacterId): Promise<CachedGlbEntry | null> {
   const cached = glbCache.get(url);
-  if (cached) return Promise.resolve(cached);
+  if (cached) {
+    if (charId) setCharStatus(charId, 'loaded');
+    return Promise.resolve(cached);
+  }
 
   const existingPromise = glbLoadingPromises.get(url);
   if (existingPromise) return existingPromise;
 
+  if (charId) setCharStatus(charId, 'loading');
+
   const loader = new GLTFLoader();
-  const promise = new Promise<CachedGlbEntry | null>((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        const root = gltf.scene;
-        root.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(root);
-        if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.03) {
-          root.position.y -= box.min.y;
-        }
-        const entry: CachedGlbEntry = {
-          scene: root,
-          animations: gltf.animations ?? [],
-        };
-        glbCache.set(url, entry);
-        resolve(entry);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[chelmekGlbCharacterRig] Failed to load ${url}:`, err);
-        resolve(null);
-      },
-    );
-  });
+  const promise = (async (): Promise<CachedGlbEntry | null> => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} loading ${url}`);
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        throw new Error(`Unexpected HTML response loading ${url}`);
+      }
+      const buf = await res.arrayBuffer();
+      if (!isGlbMagic(buf)) {
+        throw new Error(`Invalid GLB magic header for ${url}`);
+      }
+      const baseDir = url.slice(0, url.lastIndexOf('/') + 1);
+      const gltf = await new Promise<{ scene: THREE.Group; animations?: THREE.AnimationClip[] }>((resolve, reject) => {
+        loader.parse(buf, baseDir, resolve, reject);
+      });
+
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.03) {
+        root.position.y -= box.min.y;
+      }
+      const entry: CachedGlbEntry = {
+        scene: root,
+        animations: gltf.animations ?? [],
+      };
+      glbCache.set(url, entry);
+      if (charId) setCharStatus(charId, 'loaded');
+      return entry;
+    } catch (err) {
+      glbLoadingPromises.delete(url);
+      if (charId) setCharStatus(charId, 'error');
+      console.warn(`[chelmekGlbCharacterRig] Failed to load ${url}:`, err);
+      return null;
+    }
+  })();
 
   glbLoadingPromises.set(url, promise);
   return promise;
@@ -65,7 +124,17 @@ function loadGlbEntry(url: string): Promise<CachedGlbEntry | null> {
 /** Preloads a single character GLB into cache. */
 export function preloadCharacterGlb(charId: GlbPlayableCharacterId): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
-  return loadGlbEntry(GLB_MODEL_PATHS[charId]).then(() => undefined);
+  return loadGlbEntry(GLB_MODEL_PATHS[charId], charId).then(() => undefined);
+}
+
+/** Clears failed promise state and retries loading a character GLB. */
+export function retryCharacterGlb(charId: GlbPlayableCharacterId): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const url = GLB_MODEL_PATHS[charId];
+  if (!glbCache.has(url)) {
+    glbLoadingPromises.delete(url);
+  }
+  return preloadCharacterGlb(charId);
 }
 
 /** Preloads both GLB character models (Neo & Wonder Woman) in background. */
@@ -178,9 +247,10 @@ export function createGlbCharacterRig(
   };
 
   const attachModelEntry = (entry: CachedGlbEntry) => {
-    if (disposed) return;
+    if (disposed || modelGroup) return;
 
     const cloned = cloneSkeleton(entry.scene) as THREE.Group;
+    const isSw = detectSoftwareWebGL();
     modelGroup = cloned;
 
     cloned.traverse((obj) => {
@@ -196,8 +266,8 @@ export function createGlbCharacterRig(
 
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = !isSw;
+      mesh.receiveShadow = !isSw;
       mesh.frustumCulled = false;
 
       const cloneMat = (m: THREE.Material): THREE.Material => {
@@ -304,15 +374,28 @@ export function createGlbCharacterRig(
       if (actions.idle) {
         currentSlot = 'idle';
         actions.idle.play();
+        mixer.update(0);
+        cloned.updateMatrixWorld(true);
       }
     }
   };
 
+  let unsubStatus: (() => void) | null = null;
   const cached = glbCache.get(modelUrl);
   if (cached) {
     attachModelEntry(cached);
   } else {
-    void loadGlbEntry(modelUrl).then((entry) => {
+    unsubStatus = subscribeGlbLoadStatus(charId, (status) => {
+      if (status === 'loaded' && !modelGroup && !disposed) {
+        const entry = glbCache.get(modelUrl);
+        if (entry) {
+          attachModelEntry(entry);
+          unsubStatus?.();
+          unsubStatus = null;
+        }
+      }
+    });
+    void loadGlbEntry(modelUrl, charId).then((entry) => {
       if (entry) attachModelEntry(entry);
     });
   }
@@ -483,6 +566,8 @@ export function createGlbCharacterRig(
     },
     dispose: () => {
       disposed = true;
+      unsubStatus?.();
+      unsubStatus = null;
       if (mixer && modelGroup) {
         mixer.stopAllAction();
         mixer.uncacheRoot(modelGroup);

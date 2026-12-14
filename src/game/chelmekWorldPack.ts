@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
 
 export const WORLD_PACK_URLS = {
-  cityProps: '/assets/world-pack/city_props_collection_volume_1.glb',
-  fences: '/assets/world-pack/fence_pack_-_low_poly_game_ready.glb',
-  grass: '/assets/world-pack/grass.glb',
-  narrowleafGrass: '/assets/foliage/narrowleaf_grass.glb',
-  firTreeB: '/assets/world-pack/fir_tree_b.glb',
+  cityProps: resolvePublicAssetUrl('assets/world-pack/city_props_collection_volume_1.glb'),
+  fences: resolvePublicAssetUrl('assets/world-pack/fence_pack_-_low_poly_game_ready.glb'),
+  grass: resolvePublicAssetUrl('assets/world-pack/grass.glb'),
+  narrowleafGrass: resolvePublicAssetUrl('assets/foliage/narrowleaf_grass.glb'),
+  firTreeB: resolvePublicAssetUrl('assets/world-pack/fir_tree_b.glb'),
 } as const;
 
 export interface BakedMeshPart {
@@ -229,13 +230,15 @@ let cityPropsResolved: CityPropsPack | null = null;
 export function loadCityPropsPack(): Promise<CityPropsPack | null> {
   if (cityPropsPromise) return cityPropsPromise;
   cityPropsPromise = (async (): Promise<CityPropsPack | null> => {
-    const manifestRes = await fetch('/assets/world-pack/props-manifest.json', { cache: 'no-cache' }).catch(() => null);
+    const manifestRes = await fetch(resolvePublicAssetUrl('assets/world-pack/props-manifest.json'), { cache: 'no-cache' }).catch(() => null);
     if (!manifestRes || !manifestRes.ok) return null;
     const ct = (manifestRes.headers.get('content-type') || '').toLowerCase();
     if (!ct.includes('json')) return null;
     const manifest = (await manifestRes.json().catch(() => null)) as { enabled?: boolean; file?: string } | null;
     if (!manifest?.enabled || !manifest.file) return null;
-    const propsUrl = manifest.file.startsWith('/') ? manifest.file : `/assets/world-pack/${manifest.file}`;
+    const propsUrl = manifest.file.startsWith('/')
+      ? resolvePublicAssetUrl(manifest.file)
+      : resolvePublicAssetUrl(`assets/world-pack/${manifest.file}`);
     const sceneRoot = await loadGlb(propsUrl).catch(() => null);
     if (!sceneRoot) return null;
     sceneRoot.updateMatrixWorld(true);

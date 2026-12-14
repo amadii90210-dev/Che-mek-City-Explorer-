@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
 
-const EXTRA_CITIZEN_DIR = '/assets/models/characters-extras/';
-const EXTRA_CITIZEN_TEX_DIR = '/assets/models/characters-extras/textures/';
+const EXTRA_CITIZEN_DIR = resolvePublicAssetUrl('assets/models/characters-extras/');
+const EXTRA_CITIZEN_TEX_DIR = resolvePublicAssetUrl('assets/models/characters-extras/textures/');
 
 const EXTRA_CITIZEN_FILES: ReadonlyArray<string> = [
   'Character_Male_46.fbx',

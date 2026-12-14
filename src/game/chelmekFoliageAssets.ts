@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BakedMeshPart, BakedPrefab } from './chelmekWorldPack';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
 
 export type FoliageCategory = 'grass' | 'flower' | 'bush' | 'tree';
 
@@ -29,7 +30,7 @@ export interface ConfiguredFoliagePack {
   byCategory: Record<FoliageCategory, LoadedFoliageEntry[]>;
 }
 
-const FOLIAGE_BASE_URL = '/assets/foliage/';
+const FOLIAGE_BASE_URL = resolvePublicAssetUrl('assets/foliage/');
 const FOLIAGE_MANIFEST_URL = `${FOLIAGE_BASE_URL}manifest.json`;
 
 const gltfLoader = new GLTFLoader();
@@ -196,9 +197,11 @@ export async function loadConfiguredFoliagePack(): Promise<ConfiguredFoliagePack
         if (!raw || raw.enabled === false || typeof raw.file !== 'string' || !raw.file.trim()) return null;
         const file = raw.file.trim();
         const url =
-          file.startsWith('/') || file.startsWith('http://') || file.startsWith('https://')
+          file.startsWith('http://') || file.startsWith('https://')
             ? file
-            : `${FOLIAGE_BASE_URL}${file}`;
+            : file.startsWith('/')
+              ? resolvePublicAssetUrl(file)
+              : `${FOLIAGE_BASE_URL}${file}`;
         const spec: FoliageManifestEntrySpec = {
           id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `foliage-${idx + 1}`,
           file,

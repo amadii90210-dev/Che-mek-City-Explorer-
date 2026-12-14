@@ -4,7 +4,13 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Maximize2, Rocket, RotateCcw, Shield, Sparkles, ZoomIn } from './LucideIcons';
 import { CHARACTER_SPECS, type CharacterId } from '../game/chelmekCharacters';
 import { createPlayableCharacterRig } from '../game/chelmekCharacterRigs';
-import { preloadCharacterGlb } from '../game/chelmekGlbCharacterRig';
+import {
+  getGlbLoadStatus,
+  preloadCharacterGlb,
+  retryCharacterGlb,
+  subscribeGlbLoadStatus,
+  type GlbLoadStatus,
+} from '../game/chelmekGlbCharacterRig';
 import { detectSoftwareWebGL } from '../game/chelmekGlUtils';
 import type { ChelmekPlayerRig } from '../game/chelmekModels';
 import { buildEntityTextures, type EntityTextureSet } from '../game/chelmekTextures';
@@ -26,6 +32,9 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
   const [unibeamPreview, setUnibeamPreview] = useState(false);
   const [resetSeq, setResetSeq] = useState(0);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [modelStatus, setModelStatus] = useState<GlbLoadStatus>(() =>
+    characterId === 'ironman' ? 'loaded' : getGlbLoadStatus(characterId),
+  );
 
   // Refs allow switching characters/modes without recreating the WebGL context
   const charIdRef = useRef<CharacterId>(characterId);
@@ -40,13 +49,18 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
   unibeamRef.current = unibeamPreview;
   resetSeqRef.current = resetSeq;
 
-  // Preload GLB characters and reset incompatible preview toggles on switch
+  // Preload GLB characters, track load status, and reset incompatible preview toggles on switch
   useEffect(() => {
-    if (characterId === 'neo' || characterId === 'wonderwoman') {
-      void preloadCharacterGlb(characterId);
-    }
     setFlightPreview(false);
     setUnibeamPreview(false);
+    if (characterId === 'neo' || characterId === 'wonderwoman') {
+      setModelStatus(getGlbLoadStatus(characterId));
+      const unsub = subscribeGlbLoadStatus(characterId, setModelStatus);
+      void preloadCharacterGlb(characterId);
+      return unsub;
+    }
+    setModelStatus('loaded');
+    return undefined;
   }, [characterId]);
 
   useEffect(() => {
@@ -626,6 +640,38 @@ export function CharacterPreviewStage({ characterId }: CharacterPreviewStageProp
           <p className="text-xs text-[#9ca6b1] max-w-xs mt-3 leading-relaxed">
             Podgląd 3D w menu wymaga aktywnego WebGL. Możesz nadal wybrać postać i uruchomić grę.
           </p>
+        </div>
+      )}
+
+      {/* Non-blocking GLB download indicator / retry prompt */}
+      {!webglUnavailable && (isNeo || isWonderWoman) && modelStatus === 'loading' && (
+        <div
+          role="status"
+          data-testid="preview-model-loading"
+          className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 flex justify-center px-4"
+        >
+          <div className="inline-flex items-center gap-2 rounded-lg border border-[#2b323b] bg-[#0b0d10]/85 px-3.5 py-2 text-xs font-medium text-[#d4dce5] shadow-lg">
+            <span className="h-3.5 w-3.5 rounded-full border-2 border-[#c6a66b] border-t-transparent animate-spin" aria-hidden="true" />
+            <span>Ładowanie modelu 3D ({spec.name})…</span>
+          </div>
+        </div>
+      )}
+
+      {!webglUnavailable && (isNeo || isWonderWoman) && modelStatus === 'error' && (
+        <div
+          data-testid="preview-model-error"
+          className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#0b0d10]/80"
+        >
+          <p className="text-xs font-medium text-[#fca5a5] max-w-xs">
+            Nie udało się pobrać modelu 3D postaci {spec.name}.
+          </p>
+          <button
+            type="button"
+            onClick={() => void retryCharacterGlb(characterId)}
+            className="mt-3 min-h-[38px] px-3.5 py-1.5 rounded-md border border-[#c6a66b]/60 bg-[#181d24] text-xs font-semibold text-[#f3ead7] hover:bg-[#222832] transition cursor-pointer"
+          >
+            Ponów ładowanie
+          </button>
         </div>
       )}
 

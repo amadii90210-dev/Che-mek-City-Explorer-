@@ -1,3 +1,5 @@
+import { isStaticHost } from './chelmekAssetUrl';
+
 export interface AuthUser {
   id: string;
   nick: string;
@@ -31,7 +33,7 @@ export function validatePasswordInput(raw: string): string | null {
 
 async function postAuth(endpoint: '/api/auth/register' | '/api/auth/login', nick: string, password: string): Promise<AuthSession> {
   const cleanNick = nick.trim().replace(/\s+/g, ' ');
-  const isStatic = typeof window !== 'undefined' && window.location.origin.includes('github.io');
+  const isStatic = isStaticHost();
 
   if (isStatic) {
     // Client-side instant session for static GitHub Pages deployment
@@ -82,7 +84,7 @@ export async function loginAccount(nick: string, password: string): Promise<Auth
 }
 
 export async function logoutAccount(token: string | null | undefined): Promise<void> {
-  if (!token) return;
+  if (!token || isStaticHost()) return;
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',

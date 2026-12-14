@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/examples/jsm/modifiers/SimplifyModifier.js';
+import { resolvePublicAssetUrl } from './chelmekAssetUrl';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type VehicleModelId = string;
@@ -91,7 +92,7 @@ export const AUTOMOTIVE_PAINT_PALETTE: ReadonlyArray<string> = [
   '#ca8a04', // Sunburst Yellow
 ];
 
-const VEHICLES_BASE_URL = '/assets/vehicles/';
+const VEHICLES_BASE_URL = resolvePublicAssetUrl('assets/vehicles/');
 const MANIFEST_URL = `${VEHICLES_BASE_URL}manifest.json`;
 
 const ROLE_DEFAULTS: Record<
@@ -359,9 +360,8 @@ function formatFallbackName(id: string): string {
 function resolveAssetUrl(file: string): string {
   const trimmed = file.trim();
   if (!trimmed) return '';
-  return trimmed.startsWith('/') || trimmed.startsWith('http://') || trimmed.startsWith('https://')
-    ? trimmed
-    : `${VEHICLES_BASE_URL}${trimmed}`;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  return trimmed.startsWith('/') ? resolvePublicAssetUrl(trimmed) : `${VEHICLES_BASE_URL}${trimmed}`;
 }
 
 function normalizeEntry(id: string, raw: string | VehicleManifestEntry): ConfiguredVehicleSlot | null {

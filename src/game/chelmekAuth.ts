@@ -30,12 +30,25 @@ export function validatePasswordInput(raw: string): string | null {
 }
 
 async function postAuth(endpoint: '/api/auth/register' | '/api/auth/login', nick: string, password: string): Promise<AuthSession> {
-  const baseUrl = typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !window.location.origin.includes('github.io') ? window.location.origin : '';
+  const cleanNick = nick.trim().replace(/\s+/g, ' ');
+  const isStatic = typeof window !== 'undefined' && window.location.origin.includes('github.io');
+
+  if (isStatic) {
+    // Client-side instant session for static GitHub Pages deployment
+    const uid = `u_${cleanNick.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${Math.abs(cleanNick.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0))}`;
+    const token = `static_jwt_${uid}_${Date.now()}`;
+    return {
+      token,
+      user: { id: uid, nick: cleanNick },
+    };
+  }
+
+  const baseUrl = typeof window !== 'undefined' && window.location.protocol.startsWith('http') ? window.location.origin : '';
   const url = `${baseUrl}${endpoint}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nick: nick.trim().replace(/\s+/g, ' '), password }),
+    body: JSON.stringify({ nick: cleanNick, password }),
   });
 
   let data: { token?: string; user?: AuthUser; error?: string } = {};

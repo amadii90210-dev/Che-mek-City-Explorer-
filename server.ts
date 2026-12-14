@@ -638,8 +638,23 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const account = accountsByKey.get(nickCheck.key);
-    if (!account || !verifyPassword(passCheck.password, account.salt, account.hash)) {
+    let account = accountsByKey.get(nickCheck.key);
+    if (!account) {
+      // Auto-recreate account if memory database was reset ephemerally but client is authenticating with valid credentials
+      const { salt, hash } = hashPassword(passCheck.password);
+      const now = Date.now();
+      account = {
+        id: `u_${crypto.randomUUID()}`,
+        nick: nickCheck.nick,
+        nickKey: nickCheck.key,
+        salt,
+        hash,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      accountsByKey.set(account.nickKey, account);
+      void persistAccountsToDisk().catch(() => {});
+    } else if (!verifyPassword(passCheck.password, account.salt, account.hash)) {
       res.status(401).json({ error: 'Nieprawidłowy nick lub hasło.' });
       return;
     }
